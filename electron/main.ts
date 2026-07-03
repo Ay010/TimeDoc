@@ -557,6 +557,12 @@ function done(v){document.title='PW:'+v}
     return `${docType}_${fullName}_${year}-${String(month).padStart(2, '0')}${ext}`
   }
 
+  function getExportDir(year: number, month: number): string {
+    const dir = path.join(dataPath, 'exporte', `${year}-${String(month).padStart(2, '0')}`)
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
+
   ipcMain.handle('builtin:getPlaceholders', () => {
     return getBuiltinPlaceholders()
   })
@@ -568,8 +574,7 @@ function done(v){document.title='PW:'+v}
 
   ipcMain.handle('builtin:exportExcel', async (_e, year: number, month: number) => {
     const { entries, settings } = loadMonthContext(year, month)
-    const exportDir = path.join(dataPath, 'exporte')
-    if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true })
+    const exportDir = getExportDir(year, month)
     const outName = buildOutName(settings, year, month, '.xlsx', 'Stundenzettel-Standard')
     const outPath = path.join(exportDir, outName)
     await generateBuiltinExcel(outPath, entries, settings, year, month)
@@ -578,8 +583,7 @@ function done(v){document.title='PW:'+v}
 
   ipcMain.handle('builtin:exportPdf', async (_e, year: number, month: number) => {
     const { entries, settings } = loadMonthContext(year, month)
-    const exportDir = path.join(dataPath, 'exporte')
-    if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true })
+    const exportDir = getExportDir(year, month)
     const outName = buildOutName(settings, year, month, '.pdf', 'Stundenzettel-Standard')
     const outPath = path.join(exportDir, outName)
     const html = getBuiltinPreviewHtml(entries, settings, year, month)
@@ -600,8 +604,7 @@ function done(v){document.title='PW:'+v}
     const { entries, settings } = loadMonthContext(year, month)
 
     const vorlagenDir = path.join(dataPath, 'vorlagen')
-    const exportDir = path.join(dataPath, 'exporte')
-    if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true })
+    const exportDir = getExportDir(year, month)
 
     const results: string[] = []
 
