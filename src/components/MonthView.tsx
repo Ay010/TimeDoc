@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import DayEntry from './DayEntry'
 import ExportButton from './ExportButton'
 import ImportDialog from './ImportDialog'
+import NotesImportDialog from './NotesImportDialog'
 import type { TimeEntry } from '../types'
 
 function MonthView() {
@@ -16,6 +17,7 @@ function MonthView() {
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null)
   const [showNewEntry, setShowNewEntry] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [showNotesImport, setShowNotesImport] = useState(false)
 
   const daysInMonth = new Date(currentYear, currentMonth, 0).getDate()
 
@@ -72,6 +74,9 @@ function MonthView() {
               {totalH}:{String(totalM).padStart(2, '0')}
             </span>
           </div>
+          <button onClick={() => setShowNotesImport(true)} className="btn-secondary">
+            {t('month.notesImport')}
+          </button>
           <button onClick={() => setShowImport(true)} className="btn-secondary">
             {t('month.import')}
           </button>
@@ -163,6 +168,10 @@ function MonthView() {
 
       {showImport && (
         <ImportDialog onClose={() => setShowImport(false)} />
+      )}
+
+      {showNotesImport && (
+        <NotesImportDialog onClose={() => setShowNotesImport(false)} />
       )}
     </div>
   )

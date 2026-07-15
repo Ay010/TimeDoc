@@ -60,6 +60,7 @@ declare global {
       entries: {
         getMonth: (year: number, month: number) => Promise<TimeEntry[]>
         upsert: (entry: Omit<TimeEntry, 'id'>) => Promise<{ success: boolean }>
+        setNotes: (date: string, notes: string) => Promise<{ success: boolean }>
         delete: (date: string) => Promise<{ success: boolean }>
       }
       settings: {

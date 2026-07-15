@@ -288,6 +288,17 @@ function done(v){document.title='PW:'+v}
     return { success: true }
   })
 
+  // Setzt NUR die Bemerkung eines Tages – vorhandene Zeiten bleiben erhalten.
+  // Existiert der Tag noch nicht, wird ein Eintrag mit leeren Zeiten angelegt.
+  ipcMain.handle('entries:setNotes', (_e, date: string, notes: string) => {
+    queryRun(`
+      INSERT INTO entries (date, start_time, end_time, break_minutes, work_hours, notes)
+      VALUES (?, '', '', 0, 0, ?)
+      ON CONFLICT(date) DO UPDATE SET notes = excluded.notes
+    `, [date, notes])
+    return { success: true }
+  })
+
   // --- Settings ---
   ipcMain.handle('settings:get', (_e, key: string) => {
     const rows = queryAll('SELECT value FROM settings WHERE key = ?', [key])

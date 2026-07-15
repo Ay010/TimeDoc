@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('api', {
       date: string, start_time: string, end_time: string,
       break_minutes: number, work_hours: number, notes: string
     }) => ipcRenderer.invoke('entries:upsert', entry),
+    setNotes: (date: string, notes: string) => ipcRenderer.invoke('entries:setNotes', date, notes),
     delete: (date: string) => ipcRenderer.invoke('entries:delete', date),
   },
   settings: {
