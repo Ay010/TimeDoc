@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useEntryStore } from '../stores/useEntryStore'
+import { useSettingsStore } from '../stores/useSettingsStore'
 import { useI18n } from '../i18n'
 import DayEntry from './DayEntry'
 import ExportButton from './ExportButton'
@@ -13,6 +14,8 @@ function MonthView() {
     entries, currentYear, currentMonth,
     nextMonth, prevMonth, totalHours, loading,
   } = useEntryStore()
+
+  const settings = useSettingsStore((s) => s.settings)
 
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null)
   const [showNewEntry, setShowNewEntry] = useState(false)
@@ -29,6 +32,14 @@ function MonthView() {
   const total = totalHours()
   const totalH = Math.floor(total)
   const totalM = Math.round((total - totalH) * 60)
+
+  // Umsatz = Monatsstunden × Stundensatz (gleiche Logik wie beim Rechnungs-Export)
+  const hourlyRate = parseFloat(settings.stundensatz || '0') || 0
+  const revenue = total * hourlyRate
+  const currency = (n: number) =>
+    new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n)
+  const decimalHours = (n: number) =>
+    new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(n)
 
   function getWeekday(day: number): string {
     const date = new Date(currentYear, currentMonth - 1, day)
@@ -68,11 +79,26 @@ function MonthView() {
           <button onClick={nextMonth} className="btn-secondary px-3 py-1.5">→</button>
         </div>
         <div className="flex items-center gap-4">
-          <div className="card py-3 px-5 flex items-center gap-3">
+          <div className="card py-3 px-5 flex items-center gap-3 relative group cursor-help">
             <span className="text-sm text-gray-500">{t('month.totalHours')}</span>
             <span className="text-2xl font-bold text-blue-600">
               {totalH}:{String(totalM).padStart(2, '0')}
             </span>
+            <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-30 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-opacity duration-150 pointer-events-none">
+              <div className="bg-gray-900 text-white rounded-lg px-4 py-2.5 shadow-xl whitespace-nowrap text-center">
+                {hourlyRate > 0 ? (
+                  <>
+                    <div className="text-[11px] uppercase tracking-wide text-gray-400">{t('month.revenue')}</div>
+                    <div className="text-lg font-bold text-emerald-400">{currency(revenue)}</div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">
+                      {t('month.revenueCalc', { hours: decimalHours(total), rate: currency(hourlyRate) })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-gray-300">{t('month.noRate')}</div>
+                )}
+              </div>
+            </div>
           </div>
           <button onClick={() => setShowNotesImport(true)} className="btn-secondary">
             {t('month.notesImport')}
