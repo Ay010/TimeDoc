@@ -76,6 +76,9 @@ const de: Record<string, string> = {
   'day.delete': 'Löschen',
   'day.cancel': 'Abbrechen',
   'day.save': 'Speichern',
+  'day.saved': 'Gespeichert',
+  'day.prevDay': 'Vorheriger Tag',
+  'day.nextDay': 'Nächster Tag',
 
   // ImportDialog
   'import.title': 'Daten importieren',
@@ -412,6 +415,9 @@ const en: Record<string, string> = {
   'day.delete': 'Delete',
   'day.cancel': 'Cancel',
   'day.save': 'Save',
+  'day.saved': 'Saved',
+  'day.prevDay': 'Previous day',
+  'day.nextDay': 'Next day',
 
   // ImportDialog
   'import.title': 'Import data',

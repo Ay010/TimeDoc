@@ -17,8 +17,7 @@ function MonthView() {
 
   const settings = useSettingsStore((s) => s.settings)
 
-  const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null)
-  const [showNewEntry, setShowNewEntry] = useState(false)
+  const [editingDate, setEditingDate] = useState<string | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showNotesImport, setShowNotesImport] = useState(false)
 
@@ -156,19 +155,7 @@ function MonthView() {
                     <td className="px-4 py-2.5 text-sm text-gray-500 truncate max-w-[200px]">{entry?.notes || ''}</td>
                     <td className="px-4 py-2.5 text-right">
                       <button
-                        onClick={() => {
-                          setEditingEntry(
-                            entry || {
-                              date: dateKey,
-                              start_time: '09:00',
-                              end_time: '17:00',
-                              break_minutes: 0,
-                              work_hours: 8,
-                              notes: '',
-                            }
-                          )
-                          setShowNewEntry(true)
-                        }}
+                        onClick={() => setEditingDate(dateKey)}
                         className="text-xs text-blue-600 hover:text-blue-800 font-medium"
                       >
                         {entry ? t('month.edit') : t('month.addEntry')}
@@ -182,13 +169,24 @@ function MonthView() {
         </div>
       )}
 
-      {showNewEntry && editingEntry && (
+      {editingDate && (
         <DayEntry
-          entry={editingEntry}
-          onClose={() => {
-            setShowNewEntry(false)
-            setEditingEntry(null)
+          key={editingDate}
+          entry={entriesByDate.get(editingDate) || {
+            date: editingDate,
+            start_time: '09:00',
+            end_time: '17:00',
+            break_minutes: 0,
+            work_hours: 8,
+            notes: '',
           }}
+          onClose={() => setEditingDate(null)}
+          onNavigate={(delta) => {
+            const day = parseInt(editingDate.split('-')[2], 10) + delta
+            if (day >= 1 && day <= daysInMonth) setEditingDate(formatDateKey(day))
+          }}
+          canPrev={parseInt(editingDate.split('-')[2], 10) > 1}
+          canNext={parseInt(editingDate.split('-')[2], 10) < daysInMonth}
         />
       )}
 
