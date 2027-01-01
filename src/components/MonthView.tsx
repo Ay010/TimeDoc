@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useEntryStore } from '../stores/useEntryStore'
 import { useSettingsStore } from '../stores/useSettingsStore'
 import { useI18n } from '../i18n'
+import { displayTimes } from '../timePlaceholder'
 import DayEntry from './DayEntry'
 import ExportButton from './ExportButton'
 import ImportDialog from './ImportDialog'
@@ -134,6 +135,7 @@ function MonthView() {
                 const entry = entriesByDate.get(dateKey)
                 const weekend = isWeekend(day)
                 const weekday = getWeekday(day)
+                const shown = entry ? displayTimes(entry) : null
 
                 return (
                   <tr
@@ -146,8 +148,18 @@ function MonthView() {
                     <td className="px-4 py-2.5 text-sm font-medium">
                       {String(day).padStart(2, '0')}.{String(currentMonth).padStart(2, '0')}.{String(currentYear).slice(2)}
                     </td>
-                    <td className="px-4 py-2.5 text-sm">{entry?.start_time || '–'}</td>
-                    <td className="px-4 py-2.5 text-sm">{entry?.end_time || '–'}</td>
+                    <td
+                      className={`px-4 py-2.5 text-sm ${entry?.start_time ? '' : 'text-gray-400'}`}
+                      title={shown?.start && !entry?.start_time ? t('month.estimated') : undefined}
+                    >
+                      {shown?.start || '–'}
+                    </td>
+                    <td
+                      className={`px-4 py-2.5 text-sm ${entry?.end_time ? '' : 'text-gray-400'}`}
+                      title={shown?.end && !entry?.end_time ? t('month.estimated') : undefined}
+                    >
+                      {shown?.end || '–'}
+                    </td>
                     <td className="px-4 py-2.5 text-sm">{entry ? formatBreak(entry.break_minutes) : '–'}</td>
                     <td className="px-4 py-2.5 text-sm font-semibold">
                       {entry ? formatWorkHours(entry.work_hours) : '–'}

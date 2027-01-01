@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useEntryStore } from '../stores/useEntryStore'
 import { useI18n } from '../i18n'
+import { displayTimes } from '../timePlaceholder'
 import type { TimeEntry } from '../types'
 
 interface Props {
@@ -11,10 +12,25 @@ interface Props {
   canNext?: boolean
 }
 
+// "2:01", "2,5", "2.5" oder "2" -> Dezimalstunden
+function parseHours(raw: string): number | null {
+  const text = raw.trim()
+  if (!text) return 0
+  const hm = text.match(/^(\d{1,2}):([0-5]\d)$/)
+  if (hm) return Number(hm[1]) + Number(hm[2]) / 60
+  return /^\d{1,2}([.,]\d+)?$/.test(text) ? parseFloat(text.replace(',', '.')) : null
+}
+
 function DayEntry({ entry, onClose, onNavigate, canPrev, canNext }: Props) {
   const t = useI18n((s) => s.t)
-  const [startTime, setStartTime] = useState(entry.start_time || '09:00')
-  const [endTime, setEndTime] = useState(entry.end_time || '17:00')
+  // Vorgabe 09-17 Uhr nur fuer leere Tage. Sind Stunden ohne Zeiten eingetragen,
+  // bleiben die Zeiten leer und werden nur als Platzhalter angezeigt.
+  const isEmptyDay = !entry.start_time && !entry.end_time && !(entry.work_hours > 0)
+  const [startTime, setStartTime] = useState(isEmptyDay ? '09:00' : entry.start_time || '')
+  const [endTime, setEndTime] = useState(isEmptyDay ? '17:00' : entry.end_time || '')
+  const [startTouched, setStartTouched] = useState(false)
+  const [manualHours, setManualHours] = useState(entry.work_hours || 0)
+  const [hoursText, setHoursText] = useState<string | null>(null)
   const [breakMinutes, setBreakMinutes] = useState(entry.break_minutes || 0)
   const [notes, setNotes] = useState(entry.notes || '')
   const [touched, setTouched] = useState(false)
@@ -31,9 +47,33 @@ function DayEntry({ entry, onClose, onNavigate, canPrev, canNext }: Props) {
     return Math.max(0, totalMinutes / 60)
   }
 
-  const workHours = calcWorkHours()
-  const workH = Math.floor(workHours)
-  const workM = Math.round((workHours - workH) * 60)
+  // Sind beide Zeiten angegeben, ergeben sich die Stunden daraus, sonst zaehlt die Eingabe
+  const workHours = startTime && endTime ? calcWorkHours() : manualHours
+  const workMinutes = Math.round(workHours * 60)
+  const hoursLabel = `${Math.floor(workMinutes / 60)}:${String(workMinutes % 60).padStart(2, '0')}`
+  const shown = displayTimes({ start_time: startTime, end_time: endTime, break_minutes: breakMinutes, work_hours: workHours })
+
+  function changeTime(field: 'start' | 'end', value: string) {
+    setManualHours(workHours)
+    if (field === 'start') {
+      setStartTime(value)
+      setStartTouched(true)
+    } else {
+      setEndTime(value)
+    }
+    setTouched(true)
+  }
+
+  // Stunden direkt eingegeben: Ende (und ein nicht selbst gesetzter Beginn) wird Platzhalter
+  function changeHours(text: string) {
+    setHoursText(text)
+    const hours = parseHours(text)
+    if (hours === null) return
+    setManualHours(hours)
+    setEndTime('')
+    if (!entry.id && !startTouched) setStartTime('')
+    setTouched(true)
+  }
 
   async function doSave() {
     await upsertEntry({
@@ -92,11 +132,11 @@ function DayEntry({ entry, onClose, onNavigate, canPrev, canNext }: Props) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">{t('day.start')}</label>
-            <input type="time" value={startTime} onChange={(e) => { setStartTime(e.target.value); setTouched(true) }} className="input-field w-full" />
+            <input type="time" value={shown.start} onChange={(e) => changeTime('start', e.target.value)} title={startTime ? undefined : t('month.estimated')} className={`input-field w-full ${startTime ? '' : 'text-gray-400'}`} />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">{t('day.end')}</label>
-            <input type="time" value={endTime} onChange={(e) => { setEndTime(e.target.value); setTouched(true) }} className="input-field w-full" />
+            <input type="time" value={shown.end} onChange={(e) => changeTime('end', e.target.value)} title={endTime ? undefined : t('month.estimated')} className={`input-field w-full ${endTime ? '' : 'text-gray-400'}`} />
           </div>
         </div>
 
@@ -110,10 +150,18 @@ function DayEntry({ entry, onClose, onNavigate, canPrev, canNext }: Props) {
           <input type="text" value={notes} onChange={(e) => { setNotes(e.target.value); setTouched(true) }} className="input-field w-full" placeholder={t('day.notesPlaceholder')} />
         </div>
 
-        <div className="bg-blue-50 rounded-lg p-3 text-center">
-          <span className="text-sm text-blue-600 font-medium">{t('day.workHours')} </span>
-          <span className="text-xl font-bold text-blue-700">{workH}:{String(workM).padStart(2, '0')}</span>
-        </div>
+        <label className="bg-blue-50 rounded-lg p-3 flex items-center justify-center gap-2 cursor-text">
+          <span className="text-sm text-blue-600 font-medium">{t('day.workHours')}</span>
+          <input
+            type="text"
+            value={hoursText ?? hoursLabel}
+            onChange={(e) => changeHours(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onBlur={() => setHoursText(null)}
+            title={t('day.workHoursHint')}
+            className="w-20 text-center text-xl font-bold text-blue-700 bg-white border border-blue-200 rounded-md py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </label>
 
         <div className="flex items-center gap-3">
           {entry.id && (

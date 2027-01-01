@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useI18n } from '../i18n'
 import { useEntryStore } from '../stores/useEntryStore'
+import { displayTimes } from '../timePlaceholder'
 
 interface ParsedRow {
   date: string
@@ -22,6 +23,9 @@ const MONTH_NAMES: Record<string, number> = {
 }
 
 const WEEKDAY_PREFIXES = /^(?:mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)[.,]?\s*/i
+
+// Reine Stundenangabe ohne Doppelpunkt: "8h", "7,5", "8 Std"
+const PLAIN_HOURS = /^\d{1,2}(?:[.,]\d+)?\s*(?:h|std\.?|stunden?|hours?)?$/i
 
 const HEADER_KEYWORDS = ['datum', 'date', 'tag', 'day', 'beginn', 'start', 'ende', 'end', 'pause', 'break', 'stunden', 'hours', 'bemerkung', 'notes', 'anmerkung', 'zeit', 'time']
 
@@ -194,7 +198,9 @@ function splitGluedData(text: string): string {
         ? parts[i + 1]
         : ''
       if (timePart) {
-        const times = timePart.match(/\d{1,2}:\d{2}/g) || []
+        const times: string[] = timePart.match(/\d{1,2}:\d{2}/g) || []
+        const rest = timePart.trim()
+        if (times.length === 0 && PLAIN_HOURS.test(rest)) times.push(rest)
         lines.push([part, ...times].join('\t'))
         i++
       } else {
@@ -241,6 +247,11 @@ function splitColumns(line: string): string[] {
   const singleSpaceParts = line.split(/\s+/).filter(Boolean)
   if (singleSpaceParts.length >= 3) return singleSpaceParts
 
+  // "01.03. 8h" / "01.03. 2:01"
+  if (singleSpaceParts.length === 2 && (PLAIN_HOURS.test(singleSpaceParts[1]) || parseTime(singleSpaceParts[1]))) {
+    return singleSpaceParts
+  }
+
   return [line]
 }
 
@@ -267,6 +278,8 @@ function parsePastedData(text: string, fallbackYear: number): ParsedRow[] {
 
   const lines = text.split('\n').filter(l => l.trim())
   const results: ParsedRow[] = []
+  // Zeilen mit genau zwei Uhrzeiten: "Beginn Ende" oder "Beginn Stunden"
+  const twoTimeRows: ParsedRow[] = []
 
   let columnMap: Record<string, number> | null = null
 
@@ -314,6 +327,7 @@ function parsePastedData(text: string, fallbackYear: number): ParsedRow[] {
     let break_minutes = 0
     let work_hours = 0
     let notes = ''
+    let onlyTwoTimes = false
 
     // Find all time-like columns
     const timeColumns: number[] = []
@@ -346,6 +360,7 @@ function parsePastedData(text: string, fallbackYear: number): ParsedRow[] {
       }
 
       notes = notesParts.join(' ').trim()
+      onlyTwoTimes = timeColumns.length === 2 && !foundBreak && !foundHours
       if (!work_hours) work_hours = calcWorkHours(start_time, end_time, break_minutes)
     } else if (remaining.length >= 1) {
       // Try hours-only with remaining
@@ -358,7 +373,21 @@ function parsePastedData(text: string, fallbackYear: number): ParsedRow[] {
 
     const valid = !!(date && ((start_time && end_time && work_hours > 0) || work_hours > 0))
 
-    results.push({ date, start_time, end_time, break_minutes, work_hours, notes, valid, raw: line })
+    const row: ParsedRow = { date, start_time, end_time, break_minutes, work_hours, notes, valid, raw: line }
+    results.push(row)
+    if (onlyTwoTimes) twoTimeRows.push(row)
+  }
+
+  // Liegt die zweite Zeit meist vor der ersten (12:57 -> 2:01), ist sie kein Ende,
+  // sondern die Stundenzahl. Entscheidung fuer den ganzen Block, damit auch
+  // mehrdeutige Zeilen wie "07:01 8:30" gleich behandelt werden.
+  const backwards = twoTimeRows.filter(r => timeToMinutes(r.end_time) < timeToMinutes(r.start_time)).length
+  if (backwards > 0 && backwards * 2 >= twoTimeRows.length) {
+    for (const r of twoTimeRows) {
+      r.work_hours = timeToMinutes(r.end_time) / 60
+      r.end_time = ''
+      r.valid = r.work_hours > 0
+    }
   }
 
   return mergeSameDay(results).sort((a, b) => a.date.localeCompare(b.date))
@@ -367,6 +396,10 @@ function parsePastedData(text: string, fallbackYear: number): ParsedRow[] {
 function tryParseHoursOnly(cols: string[], fallbackYear: number): ParsedRow | null {
   let date: string | null = null
   let hours: number | null = null
+
+  // Zwei Uhrzeiten neben dem Datum sind Beginn + Ende/Stunden, keine reine Stundenangabe
+  const dateIdx = cols.findIndex(c => parseDate(c, fallbackYear))
+  if (cols.filter((c, i) => i !== dateIdx && parseTime(c)).length >= 2) return null
 
   for (const col of cols) {
     const cleaned = col.replace(/^[-–—]+\s*/, '').replace(/\s*[-–—]+$/, '').trim()
@@ -436,6 +469,21 @@ function mergeSameDay(rows: ParsedRow[]): ParsedRow[] {
   for (const [date, dayRows] of byDate) {
     if (dayRows.length === 1) {
       merged.push(dayRows[0])
+      continue
+    }
+
+    // Fehlt irgendwo Beginn oder Ende, zaehlen nur die Stunden
+    if (dayRows.some(r => !r.start_time || !r.end_time)) {
+      merged.push({
+        date,
+        start_time: dayRows.map(r => r.start_time).filter(Boolean).sort()[0] || '',
+        end_time: '',
+        break_minutes: 0,
+        work_hours: dayRows.reduce((sum, r) => sum + r.work_hours, 0),
+        notes: dayRows.map(r => r.notes).filter(Boolean).join(', ') || `${dayRows.length} Einträge zusammengefügt`,
+        valid: true,
+        raw: dayRows.map(r => r.raw).join(' | '),
+      })
       continue
     }
 
@@ -643,6 +691,7 @@ function ImportDialog({ onClose }: Props) {
                         {parsed.map((row, i) => {
                           const dp = row.date.split('-')
                           const dateDisplay = `${dp[2]}.${dp[1]}.${dp[0].slice(2)}`
+                          const shown = displayTimes(row)
                           return (
                             <tr key={i} className={`border-b border-gray-100 ${row.valid ? '' : 'bg-red-50 text-red-400'}`}>
                               <td className="px-3 py-1.5">
@@ -653,8 +702,8 @@ function ImportDialog({ onClose }: Props) {
                                 )}
                               </td>
                               <td className="px-3 py-1.5 font-medium">{dateDisplay}</td>
-                              <td className="px-3 py-1.5">{row.start_time || '–'}</td>
-                              <td className="px-3 py-1.5">{row.end_time || '–'}</td>
+                              <td className={`px-3 py-1.5 ${row.start_time ? '' : 'text-gray-400'}`}>{shown.start || '–'}</td>
+                              <td className={`px-3 py-1.5 ${row.end_time ? '' : 'text-gray-400'}`}>{shown.end || '–'}</td>
                               <td className="px-3 py-1.5">{row.break_minutes > 0 ? `${Math.floor(row.break_minutes / 60)}:${String(row.break_minutes % 60).padStart(2, '0')}` : '0:00'}</td>
                               <td className="px-3 py-1.5 font-semibold">{row.work_hours > 0 ? formatHours(row.work_hours) : '–'}</td>
                               <td className="px-3 py-1.5 text-gray-500">{row.notes}</td>
