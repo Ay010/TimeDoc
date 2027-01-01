@@ -3,6 +3,7 @@ import { useSettingsStore } from '../stores/useSettingsStore'
 import { useEntryStore } from '../stores/useEntryStore'
 import { useCustomFieldsStore } from '../stores/useCustomFieldsStore'
 import { useI18n } from '../i18n'
+import type { TemplateFile, TimeEntry } from '../types'
 
 const MONTH_NAMES_DE = [
   'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
@@ -12,10 +13,15 @@ const MONTH_NAMES_DE = [
 const BODY_KEY = 'email_vorlage'
 const SUBJECT_KEY = 'email_betreff'
 
-function EmailTemplate() {
+function EmailTemplate({ templates }: { templates: TemplateFile[] }) {
   const t = useI18n((s) => s.t)
   const { settings } = useSettingsStore()
-  const { currentYear, currentMonth, totalHours } = useEntryStore()
+  const storeEntries = useEntryStore((s) => s.entries)
+  const [monthEntries, setMonthEntries] = useState<TimeEntry[]>([])
+  const [attachTimesheet, setAttachTimesheet] = useState(true)
+  const [attachOverride, setAttachOverride] = useState<Record<string, boolean>>({})
+  const [opening, setOpening] = useState(false)
+  const [mailStatus, setMailStatus] = useState<{ ok: boolean; text: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const [editBody, setEditBody] = useState('')
   const [editSubject, setEditSubject] = useState('')
@@ -46,9 +52,18 @@ function EmailTemplate() {
 
   const emailMonth = monthOverride ?? autoMonth
 
+  // Stunden und Betrag gehören zum Monat der Mail, nicht zu dem gerade geöffneten Monat
+  useEffect(() => {
+    let active = true
+    window.api.entries.getMonth(emailMonth.year, emailMonth.month).then((list) => {
+      if (active) setMonthEntries(list)
+    })
+    return () => { active = false }
+  }, [emailMonth.year, emailMonth.month, storeEntries])
+
   const replacements = useMemo(() => {
     const stundensatz = parseFloat(settings.stundensatz || '0')
-    const hours = totalHours()
+    const hours = monthEntries.reduce((sum, e) => sum + (e.work_hours || 0), 0)
     const betrag = hours * stundensatz
     const eMonth = emailMonth.month
     const eYear = emailMonth.year
@@ -86,7 +101,7 @@ function EmailTemplate() {
     }
 
     return result
-  }, [settings, emailMonth, totalHours, customFields])
+  }, [settings, emailMonth, monthEntries, customFields])
 
   function fillTemplate(tmpl: string): string {
     let result = tmpl
@@ -99,6 +114,30 @@ function EmailTemplate() {
   const filledSubject = useMemo(() => fillTemplate(subjectTemplate), [subjectTemplate, replacements])
   const filledBody = useMemo(() => fillTemplate(bodyTemplate), [bodyTemplate, replacements])
   const recipientEmail = settings.auftraggeber_email || ''
+
+  // Rechnungen (Word) sind vorausgewählt, eigene Excel-Stundenzettel nicht - dafür gibt es schon den eingebauten
+  const isAttached = (tpl: TemplateFile) => attachOverride[tpl.name] ?? tpl.type === 'word'
+
+  async function handleOpenOutlook() {
+    setOpening(true)
+    setMailStatus(null)
+    try {
+      const result = await window.api.mail.openDraft(emailMonth.year, emailMonth.month, {
+        to: recipientEmail,
+        subject: filledSubject,
+        body: filledBody,
+        builtinPdf: attachTimesheet,
+        templates: templates.filter(isAttached).map((tpl) => tpl.name),
+      })
+      setMailStatus(result.success
+        ? { ok: true, text: t('email.outlookOpened') }
+        : { ok: false, text: t(result.locked ? 'email.outlookLocked' : 'email.outlookError') })
+    } catch {
+      setMailStatus({ ok: false, text: t('email.outlookError') })
+    } finally {
+      setOpening(false)
+    }
+  }
 
   function copyToClipboard(text: string, field: string) {
     navigator.clipboard.writeText(text)
@@ -335,15 +374,46 @@ function EmailTemplate() {
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex items-start gap-3 p-3 bg-gray-50 border border-gray-200 rounded-lg">
+            <span className="text-xs font-semibold text-gray-500 uppercase w-12 shrink-0 mt-1">{t('email.attachments')}</span>
+            <div className="flex-1 min-w-0 space-y-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={attachTimesheet} onChange={(e) => setAttachTimesheet(e.target.checked)} />
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-red-100 text-red-700 shrink-0">PDF</span>
+                <span className="text-sm">{t('email.attachTimesheet')}</span>
+              </label>
+              {templates.map((tpl) => (
+                <label key={tpl.name} className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isAttached(tpl)}
+                    onChange={(e) => setAttachOverride((s) => ({ ...s, [tpl.name]: e.target.checked }))}
+                  />
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-red-100 text-red-700 shrink-0">PDF</span>
+                  <span className="text-sm truncate">
+                    {t(tpl.type === 'word' ? 'email.attachInvoice' : 'email.attachTimesheet')}
+                    <span className="text-gray-400"> ({tpl.name})</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            {mailStatus && (
+              <span className={`text-sm flex-1 ${mailStatus.ok ? 'text-emerald-600' : 'text-red-600'}`}>{mailStatus.text}</span>
+            )}
             <button
               onClick={() => {
                 const full = (recipientEmail ? `${t('email.to')}: ${recipientEmail}\n` : '') + `${t('email.subject')}: ${filledSubject}\n\n${filledBody}`
                 copyToClipboard(full, 'alles')
               }}
-              className="btn-primary text-sm"
+              className="btn-secondary text-sm"
             >
               {copiedField === 'alles' ? t('email.copied') : t('email.copyAll')}
+            </button>
+            <button onClick={handleOpenOutlook} disabled={opening} className="btn-primary text-sm">
+              {opening ? t('email.outlookOpening') : t('email.openOutlook')}
             </button>
           </div>
         </div>

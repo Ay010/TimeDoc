@@ -6,6 +6,7 @@ import { createBackup, restoreBackup, listBackups, autoBackup } from './backup'
 import { exportWord, exportExcel, docxToHtml, xlsxToHtml } from './document-engine'
 import { generateBuiltinExcel, getBuiltinPreviewHtml, getBuiltinPlaceholders } from './builtin-template'
 import { initEncryption, encrypt, decrypt, isSensitiveKey, hashPassword } from './crypto'
+import { openMailDraft, cleanupDrafts } from './mail-draft'
 import fs from 'fs'
 
 let mainWindow: BrowserWindow | null = null
@@ -117,6 +118,7 @@ app.whenReady().then(async () => {
   initEncryption(dataPath)
   await initDatabase(dataPath)
   autoBackup(dataPath)
+  cleanupDrafts()
   createWindow()
   registerIpcHandlers(dataPath)
 
@@ -602,16 +604,13 @@ function done(v){document.title='PW:'+v}
     return outPath
   })
 
-  ipcMain.handle('export:generate', async (
-    _e,
-    year: number,
-    month: number,
-    selection?: {
-      builtin?: { excel?: boolean; pdf?: boolean }
-      userTemplates?: string[] | null
-      userTemplatesPdf?: string[] | null
-    }
-  ) => {
+  interface ExportSelection {
+    builtin?: { excel?: boolean; pdf?: boolean }
+    userTemplates?: string[] | null
+    userTemplatesPdf?: string[] | null
+  }
+
+  async function generateExports(year: number, month: number, selection?: ExportSelection): Promise<string[]> {
     const { entries, settings } = loadMonthContext(year, month)
 
     const vorlagenDir = path.join(dataPath, 'vorlagen')
@@ -628,7 +627,15 @@ function done(v){document.title='PW:'+v}
       ? allUserTemplates
       : (userSelection === null ? [] : allUserTemplates.filter(t => userSelection.includes(t)))
 
-    const pdfTemplates = selection?.userTemplatesPdf || []
+    const pdfTemplates = allUserTemplates.filter(t => selection?.userTemplatesPdf?.includes(t))
+
+    // Mehrere Vorlagen gleicher Art bekommen ihren Namen angehängt, sonst überschreiben sie sich gegenseitig
+    function docTypeFor(template: string, group: string[]): string {
+      const ext = path.extname(template).toLowerCase()
+      const docType = ext === '.docx' ? 'Rechnung' : 'Stundenzettel'
+      const sameType = group.filter(t => path.extname(t).toLowerCase() === ext)
+      return sameType.length > 1 ? `${docType}_${path.basename(template, path.extname(template))}` : docType
+    }
 
     for (const template of templates) {
       const templatePath = path.join(vorlagenDir, template)
@@ -638,7 +645,7 @@ function done(v){document.title='PW:'+v}
         [template]
       )
 
-      const docType = ext === '.docx' ? 'Rechnung' : 'Stundenzettel'
+      const docType = docTypeFor(template, templates)
       const outPath = path.join(exportDir, buildOutName(settings, year, month, ext, docType))
 
       if (ext === '.docx') {
@@ -658,7 +665,7 @@ function done(v){document.title='PW:'+v}
         [template]
       )
 
-      const docType = ext === '.docx' ? 'Rechnung' : 'Stundenzettel'
+      const docType = docTypeFor(template, pdfTemplates)
       const tmpPath = path.join(exportDir, `_tmp_${template}`)
       const pdfPath = path.join(exportDir, buildOutName(settings, year, month, '.pdf', docType))
 
@@ -689,6 +696,30 @@ function done(v){document.title='PW:'+v}
     }
 
     return results
+  }
+
+  ipcMain.handle('export:generate', (_e, year: number, month: number, selection?: ExportSelection) =>
+    generateExports(year, month, selection))
+
+  ipcMain.handle('mail:openDraft', async (
+    _e,
+    year: number,
+    month: number,
+    mail: { to: string; subject: string; body: string; builtinPdf: boolean; templates: string[] }
+  ) => {
+    try {
+      // Anhänge immer frisch und immer als PDF erzeugen
+      const attachments = await generateExports(year, month, {
+        builtin: { pdf: mail.builtinPdf },
+        userTemplates: null,
+        userTemplatesPdf: mail.templates,
+      })
+      await openMailDraft({ to: mail.to, subject: mail.subject, body: mail.body, attachments })
+      return { success: true }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code
+      return { success: false, locked: code === 'EBUSY' || code === 'EPERM' }
+    }
   })
 
   ipcMain.handle('export:openFolder', () => {

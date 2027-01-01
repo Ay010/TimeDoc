@@ -118,7 +118,7 @@ function TemplateManager() {
         </div>
       )}
 
-      <EmailTemplate />
+      <EmailTemplate templates={templates} />
 
       {editingTemplate && (
         <TemplateEditor

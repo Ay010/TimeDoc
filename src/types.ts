@@ -98,6 +98,13 @@ declare global {
         ) => Promise<string[]>
         openFolder: () => Promise<void>
       }
+      mail: {
+        openDraft: (
+          year: number,
+          month: number,
+          mail: { to: string; subject: string; body: string; builtinPdf: boolean; templates: string[] }
+        ) => Promise<{ success: boolean; locked?: boolean }>
+      }
       builtin: {
         getPlaceholders: () => Promise<{ id: string; label: string }[]>
         previewHtml: (year: number, month: number) => Promise<string>

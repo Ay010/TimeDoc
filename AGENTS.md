@@ -61,6 +61,11 @@ Muss dem echten Arbeits-Stundenzettel des Users entsprechen:
 
 Ausgabe-Dateinamen: `{docType}_{fullName}_{YYYY-MM}.{ext}`, Beispiele: `Stundenzettel-Standard_Ayyub-Qarar_2026-03.pdf`, `Rechnung_Ayyub-Qarar_2026-03.docx`.
 
+### E-Mail an Outlook
+
+`EmailTemplate` → `window.api.mail.openDraft(...)` → `mail:openDraft` in `main.ts` → `mail-draft.ts`.
+Anhänge werden bei jedem Klick frisch als PDF erzeugt. Übergabe als `.eml` mit `X-Unsent: 1`, weil das neue Outlook weder COM/MAPI noch `mailto:`-Anhänge unterstützt. Gesendet wird nie automatisch.
+
 ## Build & Dev
 
 ```bash

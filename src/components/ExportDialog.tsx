@@ -16,8 +16,8 @@ function ExportDialog({ year, month, onClose, onDone }: Props) {
   const [userTemplates, setUserTemplates] = useState<TemplateFile[]>([])
   const [selectedUser, setSelectedUser] = useState<Record<string, boolean>>({})
   const [userFormats, setUserFormats] = useState<Record<string, ExportFormat>>({})
-  const [builtinExcel, setBuiltinExcel] = useState(true)
-  const [builtinPdf, setBuiltinPdf] = useState(false)
+  const [builtinExcel, setBuiltinExcel] = useState(false)
+  const [builtinPdf, setBuiltinPdf] = useState(true)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
 
@@ -26,7 +26,7 @@ function ExportDialog({ year, month, onClose, onDone }: Props) {
       setUserTemplates(list)
       const init: Record<string, boolean> = {}
       const formats: Record<string, ExportFormat> = {}
-      list.forEach((l) => { init[l.name] = true; formats[l.name] = 'original' })
+      list.forEach((l) => { init[l.name] = true; formats[l.name] = 'pdf' })
       setSelectedUser(init)
       setUserFormats(formats)
     })
@@ -44,7 +44,7 @@ function ExportDialog({ year, month, onClose, onDone }: Props) {
       Object.entries(selectedUser)
         .filter(([, v]) => v)
         .forEach(([name]) => {
-          const fmt = userFormats[name] || 'original'
+          const fmt = userFormats[name] || 'pdf'
           if (fmt === 'original' || fmt === 'both') chosenOriginal.push(name)
           if (fmt === 'pdf' || fmt === 'both') chosenPdf.push(name)
         })
@@ -117,7 +117,7 @@ function ExportDialog({ year, month, onClose, onDone }: Props) {
                     {selectedUser[tpl.name] && (
                       <select
                         className="text-xs border border-gray-300 rounded px-1.5 py-0.5 bg-white shrink-0"
-                        value={userFormats[tpl.name] || 'original'}
+                        value={userFormats[tpl.name] || 'pdf'}
                         onChange={(e) => setFormat(tpl.name, e.target.value as ExportFormat)}
                       >
                         <option value="original">{t('exportDialog.formatOriginal')}</option>

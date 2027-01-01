@@ -63,6 +63,11 @@ contextBridge.exposeInMainWorld('api', {
     }) => ipcRenderer.invoke('export:generate', year, month, selection),
     openFolder: () => ipcRenderer.invoke('export:openFolder'),
   },
+  mail: {
+    openDraft: (year: number, month: number, mail: {
+      to: string, subject: string, body: string, builtinPdf: boolean, templates: string[]
+    }) => ipcRenderer.invoke('mail:openDraft', year, month, mail),
+  },
   builtin: {
     getPlaceholders: () => ipcRenderer.invoke('builtin:getPlaceholders'),
     previewHtml: (year: number, month: number) => ipcRenderer.invoke('builtin:previewHtml', year, month),
